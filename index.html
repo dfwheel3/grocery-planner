@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Grocery Planner</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>🛒 Grocery Planner</h1>
+  </header>
+
+  <main>
+    <!-- Recipe finder -->
+    <section class="card">
+      <h2>Find recipe ideas</h2>
+      <p class="hint">Type an ingredient or theme — e.g. "chicken", "ground beef", "pasta".</p>
+      <form id="search-form" class="search-row">
+        <input type="text" id="search-input" placeholder="chicken" autocomplete="off" />
+        <button type="submit">Search</button>
+      </form>
+      <div id="search-status" class="status"></div>
+      <div id="result-controls" class="result-controls hidden">
+        <label class="easy-toggle"><input type="checkbox" id="easy-only" /> Easy only</label>
+        <select id="sort-select">
+          <option value="relevance">Best match</option>
+          <option value="easiest">Easiest first</option>
+        </select>
+      </div>
+      <div id="results" class="recipe-grid"></div>
+    </section>
+
+    <!-- Shopping list -->
+    <section class="card">
+      <div class="list-header">
+        <h2>Shopping list</h2>
+        <input type="date" id="date-picker" />
+      </div>
+
+      <ul id="shopping-list" class="shopping-list"></ul>
+
+      <form id="manual-add-form" class="search-row">
+        <input type="text" id="manual-add-input" placeholder="Add an item…" autocomplete="off" />
+        <button type="submit">Add</button>
+      </form>
+
+      <div class="list-actions">
+        <button id="clear-checked" class="secondary">Clear checked</button>
+        <button id="clear-all" class="secondary danger">Clear list</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Recipe detail modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal">
+      <button id="modal-close" class="modal-close" aria-label="Close">&times;</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

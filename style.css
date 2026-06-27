@@ -331,12 +331,24 @@ button.danger:hover { background: var(--danger); color: white; }
 
 .modal-close:hover { background: none; color: var(--text); }
 
-.modal h3 { margin-top: 0; }
+.modal h3 { margin-top: 0; margin-bottom: 0.2rem; }
+
+.modal h4 {
+  margin: 1.25rem 0 0.4rem;
+  font-size: 1rem;
+  color: var(--accent-dark);
+}
+
+.meal-meta {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
 
 .modal img {
   width: 100%;
   border-radius: 8px;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.25rem;
 }
 
 .modal ul {
@@ -344,8 +356,40 @@ button.danger:hover { background: var(--danger); color: white; }
   margin: 0.5rem 0 1rem;
 }
 
+.steps {
+  padding-left: 1.3rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.steps li {
+  margin-bottom: 0.6rem;
+  line-height: 1.45;
+}
+
 .modal .add-to-list-btn {
   width: 100%;
+}
+
+.recipe-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.recipe-link {
+  display: inline-block;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: var(--accent-dark);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.recipe-link:hover {
+  background: #eef4ee;
 }
 
 @media (max-width: 480px) {

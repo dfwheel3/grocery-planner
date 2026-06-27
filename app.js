@@ -122,6 +122,33 @@ function extractIngredients(meal) {
   return items;
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// TheMealDB's strInstructions is free text — usually newline-separated steps,
+// sometimes one long paragraph. Turn it into a clean numbered list.
+function renderInstructions(text) {
+  if (!text || !text.trim()) {
+    return '<p class="empty-msg">No step-by-step instructions provided for this recipe.</p>';
+  }
+  let steps = text.split(/\r?\n+/).map((s) => s.trim()).filter(Boolean);
+  // If it came as one block, split into sentences as a fallback.
+  if (steps.length <= 1) {
+    steps = text
+      .replace(/([.!?])\s+(?=[A-Z0-9])/g, "$1\n")
+      .split(/\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  // Strip any "STEP 1" / "1." prefixes the source already included.
+  steps = steps.map((s) => s.replace(/^(step\s*\d+[:.)]?\s*|\d+[.)]\s*)/i, "").trim()).filter(Boolean);
+  return `<ol class="steps">${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>`;
+}
+
 async function searchRecipes(query) {
   const normalized = normalizeName(query);
   searchStatus.textContent = "Searching…";
@@ -251,13 +278,26 @@ async function openRecipeModal(id) {
     return;
   }
   const ingredients = extractIngredients(meal);
+  const meta = [meal.strCategory, meal.strArea].filter(Boolean).join(" · ");
+  const links = [];
+  if (meal.strYoutube) {
+    links.push(`<a class="recipe-link" href="${escapeHtml(meal.strYoutube)}" target="_blank" rel="noopener">▶ Watch the video</a>`);
+  }
+  if (meal.strSource) {
+    links.push(`<a class="recipe-link" href="${escapeHtml(meal.strSource)}" target="_blank" rel="noopener">View original recipe</a>`);
+  }
   modalContent.innerHTML = `
-    <h3>${meal.strMeal}</h3>
-    <img src="${meal.strMealThumb}/preview" alt="${meal.strMeal}" />
+    <h3>${escapeHtml(meal.strMeal)}</h3>
+    ${meta ? `<p class="meal-meta">${escapeHtml(meta)}</p>` : ""}
+    <img src="${meal.strMealThumb}/preview" alt="${escapeHtml(meal.strMeal)}" />
+    <h4>Ingredients</h4>
     <ul>
-      ${ingredients.map((ing) => `<li>${ing.measure ? `${ing.measure} ` : ""}${ing.name}</li>`).join("")}
+      ${ingredients.map((ing) => `<li>${ing.measure ? `${escapeHtml(ing.measure)} ` : ""}${escapeHtml(ing.name)}</li>`).join("")}
     </ul>
     <button class="add-to-list-btn" type="button">Add ingredients to today's list</button>
+    <h4>How to make it</h4>
+    ${renderInstructions(meal.strInstructions)}
+    ${links.length ? `<div class="recipe-links">${links.join("")}</div>` : ""}
   `;
   modalContent.querySelector(".add-to-list-btn").addEventListener("click", () => {
     addRecipeToList(meal.strMeal, ingredients);

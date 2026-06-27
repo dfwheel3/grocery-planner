@@ -22,11 +22,16 @@
       </form>
       <div id="search-status" class="status"></div>
       <div id="result-controls" class="result-controls hidden">
-        <label class="easy-toggle"><input type="checkbox" id="easy-only" /> Easy only</label>
-        <select id="sort-select">
-          <option value="relevance">Best match</option>
-          <option value="easiest">Easiest first</option>
-        </select>
+        <div class="filter-toggle" role="group" aria-label="Filter recipes">
+          <button type="button" id="filter-all" class="toggle-btn active">All</button>
+          <button type="button" id="filter-easy" class="toggle-btn">⚡ Quick &amp; easy</button>
+        </div>
+        <label class="sort-label">Sort:
+          <select id="sort-select">
+            <option value="easiest">Easiest first</option>
+            <option value="relevance">Best match</option>
+          </select>
+        </label>
       </div>
       <div id="results" class="recipe-grid"></div>
     </section>

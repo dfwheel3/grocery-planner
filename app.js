@@ -8,8 +8,10 @@ const searchInput = document.getElementById("search-input");
 const searchStatus = document.getElementById("search-status");
 const resultsEl = document.getElementById("results");
 const resultControls = document.getElementById("result-controls");
-const easyOnlyCheckbox = document.getElementById("easy-only");
+const filterAllBtn = document.getElementById("filter-all");
+const filterEasyBtn = document.getElementById("filter-easy");
 const sortSelect = document.getElementById("sort-select");
+let easyOnly = false;
 
 const datePicker = document.getElementById("date-picker");
 const shoppingListEl = document.getElementById("shopping-list");
@@ -187,7 +189,9 @@ async function searchRecipes(query) {
     });
 
     const easyCount = lastResults.filter((r) => r.isEasy).length;
-    searchStatus.textContent = `${lastResults.length} recipe${lastResults.length === 1 ? "" : "s"} found (${easyCount} quick & easy) — tap one for ingredients.`;
+    searchStatus.textContent = `${lastResults.length} recipe${lastResults.length === 1 ? "" : "s"} found — tap one for ingredients.`;
+    filterAllBtn.textContent = `All (${lastResults.length})`;
+    filterEasyBtn.innerHTML = `⚡ Quick &amp; easy (${easyCount})`;
     resultControls.classList.remove("hidden");
     renderResults();
   } catch (err) {
@@ -198,22 +202,22 @@ async function searchRecipes(query) {
 
 function renderResults() {
   let items = [...lastResults];
-  if (easyOnlyCheckbox.checked) items = items.filter((r) => r.isEasy);
+  if (easyOnly) items = items.filter((r) => r.isEasy);
   if (sortSelect.value === "easiest") items = items.sort((a, b) => a.easyScore - b.easyScore);
 
   resultsEl.innerHTML = "";
   if (items.length === 0) {
-    resultsEl.innerHTML = `<p class="empty-msg">No easy recipes in this batch — try unchecking "Easy only".</p>`;
+    resultsEl.innerHTML = `<p class="empty-msg">No quick &amp; easy recipes in this batch — tap "All" to see everything.</p>`;
     return;
   }
   for (const item of items) {
     const card = document.createElement("button");
-    card.className = "recipe-card";
+    card.className = item.isEasy ? "recipe-card easy" : "recipe-card";
     card.type = "button";
     card.innerHTML = `
       <div class="thumb-wrap">
         <img src="${item.thumb}/preview" alt="${item.name}" loading="lazy" />
-        ${item.isEasy ? '<span class="easy-badge">Easy</span>' : ""}
+        ${item.isEasy ? '<span class="easy-badge">⚡ Easy</span>' : ""}
       </div>
       <div class="name">${item.name}</div>
       <div class="ing-count">${item.ingCount} ingredients</div>
@@ -223,7 +227,15 @@ function renderResults() {
   }
 }
 
-easyOnlyCheckbox.addEventListener("change", renderResults);
+function setEasyOnly(value) {
+  easyOnly = value;
+  filterAllBtn.classList.toggle("active", !easyOnly);
+  filterEasyBtn.classList.toggle("active", easyOnly);
+  renderResults();
+}
+
+filterAllBtn.addEventListener("click", () => setEasyOnly(false));
+filterEasyBtn.addEventListener("click", () => setEasyOnly(true));
 sortSelect.addEventListener("change", renderResults);
 
 async function openRecipeModal(id) {

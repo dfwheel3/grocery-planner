@@ -1,6 +1,12 @@
-// Grocery Planner — recipe search (TheMealDB) + per-day shopping list (localStorage)
-
-const API_BASE = "https://www.themealdb.com/api/json/v1/1";
+// Grocery Planner — recipe search (Spoonacular via a private proxy) + per-day
+// shopping list (localStorage).
+//
+// Recipes come from Spoonacular, but the app never talks to Spoonacular directly
+// and never holds the API key. Instead it calls a small Val Town proxy that keeps
+// the key secret and returns clean data:
+//   GET PROXY?q=<term>   -> list of recipes (title, image, cook time, #ingredients)
+//   GET PROXY?id=<id>    -> one recipe's full ingredients + step-by-step instructions
+const PROXY_BASE = "https://dfwheel3--3aeb75ec728f11f18ff91607ee4eb77e.web.val.run";
 const LIST_KEY_PREFIX = "grocery-list:";
 
 const searchForm = document.getElementById("search-form");
@@ -52,76 +58,6 @@ function saveList(date, items) {
   localStorage.setItem(listKey(date), JSON.stringify(items));
 }
 
-// ---------- Recipe search ----------
-//
-// TheMealDB's filter-by-ingredient only matches one exact ingredient name, which
-// caps results around 12-19 for a typical search. To surface more options we:
-//  1. Look up every ingredient/category/area name that relates to the query
-//     (e.g. "chicken" -> Chicken, Chicken Breast, Chicken Thighs, Chicken Wings, ...)
-//  2. Query filter.php for all of those plus a recipe-name search, in parallel
-//  3. Merge + dedupe by recipe id
-// "Easy" is a derived signal (TheMealDB has no difficulty field): a recipe counts
-// as easy if it has few ingredients and short instructions.
-
-const SYNONYMS = {
-  eggplant: ["aubergine"],
-  "bell pepper": ["pepper"],
-  "powdered sugar": ["icing sugar"],
-};
-
-const MAX_INGREDIENT_MATCHES = 10;
-const MAX_CATEGORY_MATCHES = 3;
-const MAX_AREA_MATCHES = 4;
-const MAX_CANDIDATES = 50;
-const EASY_MAX_INGREDIENTS = 9;
-const EASY_MAX_WORDS = 180;
-
-let metadataPromise = null;
-const recipeDetailCache = new Map();
-let lastResults = [];
-
-function loadMetadata() {
-  if (!metadataPromise) {
-    metadataPromise = Promise.all([
-      fetch(`${API_BASE}/list.php?i=list`).then((r) => r.json()),
-      fetch(`${API_BASE}/list.php?c=list`).then((r) => r.json()),
-      fetch(`${API_BASE}/list.php?a=list`).then((r) => r.json()),
-    ]).then(([ing, cat, area]) => ({
-      ingredients: ing.meals.map((m) => m.strIngredient),
-      categories: cat.meals.map((m) => m.strCategory),
-      areas: area.meals.map((m) => m.strArea),
-    }));
-  }
-  return metadataPromise;
-}
-
-function matchTerms(names, terms, cap) {
-  return names
-    .filter((name) => {
-      const n = name.toLowerCase();
-      return terms.some((t) => n.includes(t) || t.includes(n));
-    })
-    .slice(0, cap);
-}
-
-async function fetchRecipeDetail(id) {
-  const res = await fetch(`${API_BASE}/lookup.php?i=${encodeURIComponent(id)}`);
-  const data = await res.json();
-  return data.meals ? data.meals[0] : null;
-}
-
-function extractIngredients(meal) {
-  const items = [];
-  for (let i = 1; i <= 20; i++) {
-    const name = meal[`strIngredient${i}`];
-    const measure = meal[`strMeasure${i}`];
-    if (name && name.trim()) {
-      items.push({ name: name.trim(), measure: (measure || "").trim() });
-    }
-  }
-  return items;
-}
-
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -129,94 +65,64 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;");
 }
 
-// TheMealDB's strInstructions is free text — usually newline-separated steps,
-// sometimes one long paragraph. Turn it into a clean numbered list.
-function renderInstructions(text) {
-  if (!text || !text.trim()) {
-    return '<p class="empty-msg">No step-by-step instructions provided for this recipe.</p>';
-  }
-  let steps = text.split(/\r?\n+/).map((s) => s.trim()).filter(Boolean);
-  // If it came as one block, split into sentences as a fallback.
-  if (steps.length <= 1) {
-    steps = text
-      .replace(/([.!?])\s+(?=[A-Z0-9])/g, "$1\n")
-      .split(/\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-  // Strip any "STEP 1" / "1." prefixes the source already included.
-  steps = steps.map((s) => s.replace(/^(step\s*\d+[:.)]?\s*|\d+[.)]\s*)/i, "").trim()).filter(Boolean);
-  return `<ol class="steps">${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>`;
+// ---------- Recipe search ----------
+//
+// "Quick & easy" is derived from the recipe's real cook time and ingredient
+// count: a recipe counts if it's quick to make OR has few ingredients.
+const EASY_MAX_MINUTES = 35;
+const EASY_MAX_INGREDIENTS = 8;
+
+const recipeCache = new Map(); // id -> full recipe (ingredients + steps)
+let lastResults = [];
+
+function formatTime(min) {
+  if (!min || min <= 0) return "";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
 }
 
 async function searchRecipes(query) {
-  const normalized = normalizeName(query);
   searchStatus.textContent = "Searching…";
   resultsEl.innerHTML = "";
   resultControls.classList.add("hidden");
   lastResults = [];
 
   try {
-    const meta = await loadMetadata();
-    const terms = [normalized, ...(SYNONYMS[normalized] || [])];
+    const res = await fetch(`${PROXY_BASE}/?q=${encodeURIComponent(query)}`);
+    const data = await res.json();
 
-    const ingredientMatches = matchTerms(meta.ingredients, terms, MAX_INGREDIENT_MATCHES);
-    const categoryMatches = matchTerms(meta.categories, terms, MAX_CATEGORY_MATCHES);
-    const areaMatches = matchTerms(meta.areas, terms, MAX_AREA_MATCHES);
-
-    const fetches = [
-      fetch(`${API_BASE}/search.php?s=${encodeURIComponent(query)}`).then((r) => r.json()).then((d) => d.meals || []),
-      ...ingredientMatches.map((name) =>
-        fetch(`${API_BASE}/filter.php?i=${encodeURIComponent(name)}`).then((r) => r.json()).then((d) => d.meals || [])
-      ),
-      ...categoryMatches.map((name) =>
-        fetch(`${API_BASE}/filter.php?c=${encodeURIComponent(name)}`).then((r) => r.json()).then((d) => d.meals || [])
-      ),
-      ...areaMatches.map((name) =>
-        fetch(`${API_BASE}/filter.php?a=${encodeURIComponent(name)}`).then((r) => r.json()).then((d) => d.meals || [])
-      ),
-    ];
-
-    const resultArrays = await Promise.all(fetches);
-    const merged = new Map();
-    for (const arr of resultArrays) {
-      for (const meal of arr) {
-        if (!merged.has(meal.idMeal)) merged.set(meal.idMeal, meal);
-      }
+    if (data.error) {
+      searchStatus.textContent = data.error;
+      return;
     }
-
-    if (merged.size === 0) {
+    const items = data.results || [];
+    if (items.length === 0) {
       searchStatus.textContent = `No recipes found for "${query}". Try a different ingredient.`;
       return;
     }
 
-    const candidates = [...merged.values()].slice(0, MAX_CANDIDATES);
-    searchStatus.textContent = `Found ${merged.size} recipe${merged.size === 1 ? "" : "s"} — loading details for ${candidates.length}…`;
-
-    const details = await Promise.all(
-      candidates.map(async (meal) => {
-        if (recipeDetailCache.has(meal.idMeal)) return recipeDetailCache.get(meal.idMeal);
-        const full = await fetchRecipeDetail(meal.idMeal);
-        if (full) recipeDetailCache.set(meal.idMeal, full);
-        return full;
-      })
-    );
-
-    lastResults = details.filter(Boolean).map((meal) => {
-      const ingCount = extractIngredients(meal).length;
-      const words = (meal.strInstructions || "").trim().split(/\s+/).filter(Boolean).length;
+    lastResults = items.map((m) => {
+      const minutes = m.readyInMinutes || null;
+      const ingCount = m.ingredientCount || 0;
+      const isEasy =
+        (minutes !== null && minutes <= EASY_MAX_MINUTES) ||
+        (ingCount > 0 && ingCount <= EASY_MAX_INGREDIENTS);
       return {
-        id: meal.idMeal,
-        name: meal.strMeal,
-        thumb: meal.strMealThumb,
+        id: m.id,
+        title: m.title,
+        image: m.image,
+        minutes,
+        servings: m.servings,
         ingCount,
-        easyScore: ingCount + words / 15,
-        isEasy: ingCount <= EASY_MAX_INGREDIENTS && words <= EASY_MAX_WORDS,
+        isEasy,
+        easyScore: (minutes || 999) + ingCount * 4,
       };
     });
 
     const easyCount = lastResults.filter((r) => r.isEasy).length;
-    searchStatus.textContent = `${lastResults.length} recipe${lastResults.length === 1 ? "" : "s"} found — tap one for ingredients.`;
+    searchStatus.textContent = `${lastResults.length} recipe${lastResults.length === 1 ? "" : "s"} found — tap one for the full recipe.`;
     filterAllBtn.textContent = `All (${lastResults.length})`;
     filterEasyBtn.innerHTML = `⚡ Quick &amp; easy (${easyCount})`;
     resultControls.classList.remove("hidden");
@@ -241,13 +147,15 @@ function renderResults() {
     const card = document.createElement("button");
     card.className = item.isEasy ? "recipe-card easy" : "recipe-card";
     card.type = "button";
+    const timeStr = formatTime(item.minutes);
+    const detail = `${timeStr ? `⏱ ${timeStr} · ` : ""}${item.ingCount} ingredient${item.ingCount === 1 ? "" : "s"}`;
     card.innerHTML = `
       <div class="thumb-wrap">
-        <img src="${item.thumb}/preview" alt="${item.name}" loading="lazy" />
+        <img src="${item.image}" alt="${escapeHtml(item.title)}" loading="lazy" />
         ${item.isEasy ? '<span class="easy-badge">⚡ Easy</span>' : ""}
       </div>
-      <div class="name">${item.name}</div>
-      <div class="ing-count">${item.ingCount} ingredients</div>
+      <div class="name">${escapeHtml(item.title)}</div>
+      <div class="ing-count">${detail}</div>
     `;
     card.addEventListener("click", () => openRecipeModal(item.id));
     resultsEl.appendChild(card);
@@ -265,42 +173,60 @@ filterAllBtn.addEventListener("click", () => setEasyOnly(false));
 filterEasyBtn.addEventListener("click", () => setEasyOnly(true));
 sortSelect.addEventListener("change", renderResults);
 
+function renderSteps(steps) {
+  if (!steps || steps.length === 0) {
+    return '<p class="empty-msg">No step-by-step instructions provided for this recipe. Use the "View original recipe" link below.</p>';
+  }
+  return `<ol class="steps">${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>`;
+}
+
 async function openRecipeModal(id) {
   modalContent.innerHTML = "<p>Loading…</p>";
   modalBackdrop.classList.remove("hidden");
-  let meal = recipeDetailCache.get(id);
-  if (!meal) {
-    meal = await fetchRecipeDetail(id);
-    if (meal) recipeDetailCache.set(id, meal);
+
+  let recipe = recipeCache.get(id);
+  if (!recipe) {
+    try {
+      const res = await fetch(`${PROXY_BASE}/?id=${encodeURIComponent(id)}`);
+      recipe = await res.json();
+      if (recipe.error) {
+        modalContent.innerHTML = `<p>${escapeHtml(recipe.error)}</p>`;
+        return;
+      }
+      recipeCache.set(id, recipe);
+    } catch (err) {
+      modalContent.innerHTML = "<p>Couldn't load this recipe. Check your connection and try again.</p>";
+      return;
+    }
   }
-  if (!meal) {
-    modalContent.innerHTML = "<p>Couldn't load this recipe.</p>";
-    return;
-  }
-  const ingredients = extractIngredients(meal);
-  const meta = [meal.strCategory, meal.strArea].filter(Boolean).join(" · ");
+
+  const ingredients = recipe.ingredients || [];
+  const metaParts = [];
+  const timeStr = formatTime(recipe.readyInMinutes);
+  if (timeStr) metaParts.push(`⏱ ${timeStr}`);
+  if (recipe.servings) metaParts.push(`${recipe.servings} serving${recipe.servings === 1 ? "" : "s"}`);
+  const meta = metaParts.join(" · ");
+
   const links = [];
-  if (meal.strYoutube) {
-    links.push(`<a class="recipe-link" href="${escapeHtml(meal.strYoutube)}" target="_blank" rel="noopener">▶ Watch the video</a>`);
+  if (recipe.sourceUrl) {
+    links.push(`<a class="recipe-link" href="${escapeHtml(recipe.sourceUrl)}" target="_blank" rel="noopener">View original recipe</a>`);
   }
-  if (meal.strSource) {
-    links.push(`<a class="recipe-link" href="${escapeHtml(meal.strSource)}" target="_blank" rel="noopener">View original recipe</a>`);
-  }
+
   modalContent.innerHTML = `
-    <h3>${escapeHtml(meal.strMeal)}</h3>
-    ${meta ? `<p class="meal-meta">${escapeHtml(meta)}</p>` : ""}
-    <img src="${meal.strMealThumb}/preview" alt="${escapeHtml(meal.strMeal)}" />
+    <h3>${escapeHtml(recipe.title)}</h3>
+    ${meta ? `<p class="meal-meta">${meta}</p>` : ""}
+    <img src="${recipe.image}" alt="${escapeHtml(recipe.title)}" />
     <h4>Ingredients</h4>
     <ul>
-      ${ingredients.map((ing) => `<li>${ing.measure ? `${escapeHtml(ing.measure)} ` : ""}${escapeHtml(ing.name)}</li>`).join("")}
+      ${ingredients.map((ing) => `<li>${escapeHtml(ing.original || `${ing.measure} ${ing.name}`.trim())}</li>`).join("")}
     </ul>
     <button class="add-to-list-btn" type="button">Add ingredients to today's list</button>
     <h4>How to make it</h4>
-    ${renderInstructions(meal.strInstructions)}
+    ${renderSteps(recipe.steps)}
     ${links.length ? `<div class="recipe-links">${links.join("")}</div>` : ""}
   `;
   modalContent.querySelector(".add-to-list-btn").addEventListener("click", () => {
-    addRecipeToList(meal.strMeal, ingredients);
+    addRecipeToList(recipe.title, ingredients);
     closeModal();
   });
 }
@@ -323,6 +249,7 @@ function addRecipeToList(recipeName, ingredients) {
   const items = loadList(currentDate);
   for (const ing of ingredients) {
     const key = normalizeName(ing.name);
+    if (!key) continue;
     const detail = ing.measure ? `${ing.measure} — ${recipeName}` : recipeName;
     const existing = items.find((it) => it.key === key);
     if (existing) {
@@ -406,8 +333,8 @@ function renderShoppingList() {
     li.innerHTML = `
       <input type="checkbox" ${item.checked ? "checked" : ""} />
       <span class="item-text">
-        <span class="item-name">${item.name}</span>
-        ${item.details.map((d) => `<span class="item-detail">${d}</span>`).join("")}
+        <span class="item-name">${escapeHtml(item.name)}</span>
+        ${item.details.map((d) => `<span class="item-detail">${escapeHtml(d)}</span>`).join("")}
       </span>
       <button type="button" class="remove-item" aria-label="Remove">&times;</button>
     `;

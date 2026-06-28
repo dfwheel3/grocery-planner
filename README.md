@@ -2,7 +2,15 @@
 
 Search recipes by ingredient (e.g. "chicken", "ground beef"), pick the ones you like, and the app
 builds a deduplicated shopping list for the day. No backend, no build step — just static
-HTML/CSS/JS. Recipes come from [TheMealDB](https://www.themealdb.com/api.php) (free, no API key).
+HTML/CSS/JS.
+
+Recipes come from [Spoonacular](https://spoonacular.com/food-api). The website never holds the API
+key: it calls a small [Val Town](https://www.val.town) proxy (`dfwheel3/recipe-api`) that keeps the
+`SPOONACULAR_KEY` secret in an environment variable, normalizes the data, and caches results to
+protect the daily quota. Each recipe includes a real cook time and step-by-step instructions; the
+app flags "quick & easy" recipes (≤35 min or ≤8 ingredients) and can filter/sort by them.
+
+Live site: https://dfwheel3.github.io/grocery-planner/
 
 ## Run it
 

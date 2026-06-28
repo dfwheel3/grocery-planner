@@ -158,10 +158,54 @@ button.danger:hover { background: var(--danger); color: white; }
   color: var(--text);
 }
 
+.saved-bar {
+  margin: 0.1rem 0 0.4rem;
+}
+
+.link-btn {
+  background: none;
+  color: var(--accent-dark);
+  padding: 0.35rem 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.link-btn.active {
+  text-decoration: underline;
+}
+
 .recipe-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 0.75rem;
+}
+
+.card-heart {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: #b0a99c;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.card-heart.saved {
+  color: var(--danger);
 }
 
 .recipe-card {
@@ -368,6 +412,27 @@ button.danger:hover { background: var(--danger); color: white; }
 
 .modal .add-to-list-btn {
   width: 100%;
+}
+
+.save-recipe-btn {
+  width: 100%;
+  background: #fff;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  margin-bottom: 0.75rem;
+}
+
+.save-recipe-btn:hover {
+  background: #f1ddd9;
+}
+
+.save-recipe-btn.saved {
+  background: var(--danger);
+  color: #fff;
+}
+
+.save-recipe-btn.saved:hover {
+  background: var(--danger);
 }
 
 .recipe-links {

@@ -8,6 +8,7 @@
 //   GET PROXY?id=<id>    -> one recipe's full ingredients + step-by-step instructions
 const PROXY_BASE = "https://dfwheel3--3aeb75ec728f11f18ff91607ee4eb77e.web.val.run";
 const LIST_KEY_PREFIX = "grocery-list:";
+const SAVED_KEY = "saved-recipes";
 
 const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
@@ -17,7 +18,10 @@ const resultControls = document.getElementById("result-controls");
 const filterAllBtn = document.getElementById("filter-all");
 const filterEasyBtn = document.getElementById("filter-easy");
 const sortSelect = document.getElementById("sort-select");
+const viewSavedBtn = document.getElementById("view-saved-btn");
+const savedCountEl = document.getElementById("saved-count");
 let easyOnly = false;
+let viewingSaved = false;
 
 const datePicker = document.getElementById("date-picker");
 const shoppingListEl = document.getElementById("shopping-list");
@@ -75,6 +79,54 @@ const EASY_MAX_INGREDIENTS = 8;
 const recipeCache = new Map(); // id -> full recipe (ingredients + steps)
 let lastResults = [];
 
+function computeEasy(minutes, ingCount) {
+  return (
+    (minutes !== null && minutes !== undefined && minutes <= EASY_MAX_MINUTES) ||
+    (ingCount > 0 && ingCount <= EASY_MAX_INGREDIENTS)
+  );
+}
+
+// ---------- Saved recipes (bookmarks) ----------
+
+function loadSaved() {
+  try {
+    return JSON.parse(localStorage.getItem(SAVED_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function persistSaved(arr) {
+  localStorage.setItem(SAVED_KEY, JSON.stringify(arr));
+  updateSavedCount();
+}
+
+function isSaved(id) {
+  return loadSaved().some((r) => String(r.id) === String(id));
+}
+
+function toggleSaved(summary) {
+  const arr = loadSaved();
+  const idx = arr.findIndex((r) => String(r.id) === String(summary.id));
+  if (idx >= 0) {
+    arr.splice(idx, 1);
+  } else {
+    arr.unshift({
+      id: summary.id,
+      title: summary.title,
+      image: summary.image,
+      minutes: summary.minutes ?? null,
+      ingCount: summary.ingCount ?? 0,
+      savedAt: Date.now(),
+    });
+  }
+  persistSaved(arr);
+}
+
+function updateSavedCount() {
+  if (savedCountEl) savedCountEl.textContent = loadSaved().length;
+}
+
 function formatTime(min) {
   if (!min || min <= 0) return "";
   if (min < 60) return `${min} min`;
@@ -106,9 +158,6 @@ async function searchRecipes(query) {
     lastResults = items.map((m) => {
       const minutes = m.readyInMinutes || null;
       const ingCount = m.ingredientCount || 0;
-      const isEasy =
-        (minutes !== null && minutes <= EASY_MAX_MINUTES) ||
-        (ingCount > 0 && ingCount <= EASY_MAX_INGREDIENTS);
       return {
         id: m.id,
         title: m.title,
@@ -116,7 +165,7 @@ async function searchRecipes(query) {
         minutes,
         servings: m.servings,
         ingCount,
-        isEasy,
+        isEasy: computeEasy(minutes, ingCount),
         easyScore: (minutes || 999) + ingCount * 4,
       };
     });
@@ -133,7 +182,42 @@ async function searchRecipes(query) {
   }
 }
 
+function createRecipeCard(item) {
+  const card = document.createElement("button");
+  card.className = item.isEasy ? "recipe-card easy" : "recipe-card";
+  card.type = "button";
+  const timeStr = formatTime(item.minutes);
+  const detail = `${timeStr ? `⏱ ${timeStr} · ` : ""}${item.ingCount} ingredient${item.ingCount === 1 ? "" : "s"}`;
+  const saved = isSaved(item.id);
+  card.innerHTML = `
+    <div class="thumb-wrap">
+      <img src="${item.image}" alt="${escapeHtml(item.title)}" loading="lazy" />
+      ${item.isEasy ? '<span class="easy-badge">⚡ Easy</span>' : ""}
+      <span class="card-heart ${saved ? "saved" : ""}" role="button" aria-label="Save recipe" title="Save recipe">${saved ? "♥" : "♡"}</span>
+    </div>
+    <div class="name">${escapeHtml(item.title)}</div>
+    <div class="ing-count">${detail}</div>
+  `;
+  card.addEventListener("click", () => openRecipeModal(item.id));
+  const heart = card.querySelector(".card-heart");
+  heart.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleSaved(item);
+    const nowSaved = isSaved(item.id);
+    heart.classList.toggle("saved", nowSaved);
+    heart.textContent = nowSaved ? "♥" : "♡";
+    // In the saved view, removing a recipe should drop it from the grid.
+    if (viewingSaved && !nowSaved) {
+      card.remove();
+      if (loadSaved().length === 0) showSavedRecipes();
+    }
+  });
+  return card;
+}
+
 function renderResults() {
+  viewingSaved = false;
+  viewSavedBtn.classList.remove("active");
   let items = [...lastResults];
   if (easyOnly) items = items.filter((r) => r.isEasy);
   if (sortSelect.value === "easiest") items = items.sort((a, b) => a.easyScore - b.easyScore);
@@ -143,22 +227,32 @@ function renderResults() {
     resultsEl.innerHTML = `<p class="empty-msg">No quick &amp; easy recipes in this batch — tap "All" to see everything.</p>`;
     return;
   }
-  for (const item of items) {
-    const card = document.createElement("button");
-    card.className = item.isEasy ? "recipe-card easy" : "recipe-card";
-    card.type = "button";
-    const timeStr = formatTime(item.minutes);
-    const detail = `${timeStr ? `⏱ ${timeStr} · ` : ""}${item.ingCount} ingredient${item.ingCount === 1 ? "" : "s"}`;
-    card.innerHTML = `
-      <div class="thumb-wrap">
-        <img src="${item.image}" alt="${escapeHtml(item.title)}" loading="lazy" />
-        ${item.isEasy ? '<span class="easy-badge">⚡ Easy</span>' : ""}
-      </div>
-      <div class="name">${escapeHtml(item.title)}</div>
-      <div class="ing-count">${detail}</div>
-    `;
-    card.addEventListener("click", () => openRecipeModal(item.id));
-    resultsEl.appendChild(card);
+  for (const item of items) resultsEl.appendChild(createRecipeCard(item));
+}
+
+function showSavedRecipes() {
+  viewingSaved = true;
+  viewSavedBtn.classList.add("active");
+  resultControls.classList.add("hidden");
+  const saved = loadSaved();
+  resultsEl.innerHTML = "";
+  if (saved.length === 0) {
+    searchStatus.textContent = "";
+    resultsEl.innerHTML = `<p class="empty-msg">You haven't saved any recipes yet. Tap the ♡ on any recipe (or "Save recipe" inside a recipe) to keep it here.</p>`;
+    return;
+  }
+  searchStatus.textContent = `Your saved recipes (${saved.length}) — tap one to view, or tap ♥ to remove.`;
+  for (const r of saved) {
+    resultsEl.appendChild(
+      createRecipeCard({
+        id: r.id,
+        title: r.title,
+        image: r.image,
+        minutes: r.minutes ?? null,
+        ingCount: r.ingCount ?? 0,
+        isEasy: computeEasy(r.minutes, r.ingCount),
+      })
+    );
   }
 }
 
@@ -172,6 +266,7 @@ function setEasyOnly(value) {
 filterAllBtn.addEventListener("click", () => setEasyOnly(false));
 filterEasyBtn.addEventListener("click", () => setEasyOnly(true));
 sortSelect.addEventListener("change", renderResults);
+viewSavedBtn.addEventListener("click", showSavedRecipes);
 
 function renderSteps(steps) {
   if (!steps || steps.length === 0) {
@@ -212,10 +307,12 @@ async function openRecipeModal(id) {
     links.push(`<a class="recipe-link" href="${escapeHtml(recipe.sourceUrl)}" target="_blank" rel="noopener">View original recipe</a>`);
   }
 
+  const savedNow = isSaved(recipe.id);
   modalContent.innerHTML = `
     <h3>${escapeHtml(recipe.title)}</h3>
     ${meta ? `<p class="meal-meta">${meta}</p>` : ""}
     <img src="${recipe.image}" alt="${escapeHtml(recipe.title)}" />
+    <button class="save-recipe-btn ${savedNow ? "saved" : ""}" type="button">${savedNow ? "♥ Saved" : "♥ Save recipe"}</button>
     <h4>Ingredients</h4>
     <ul>
       ${ingredients.map((ing) => `<li>${escapeHtml(ing.original || `${ing.measure} ${ing.name}`.trim())}</li>`).join("")}
@@ -228,6 +325,19 @@ async function openRecipeModal(id) {
   modalContent.querySelector(".add-to-list-btn").addEventListener("click", () => {
     addRecipeToList(recipe.title, ingredients);
     closeModal();
+  });
+  const saveBtn = modalContent.querySelector(".save-recipe-btn");
+  saveBtn.addEventListener("click", () => {
+    toggleSaved({
+      id: recipe.id,
+      title: recipe.title,
+      image: recipe.image,
+      minutes: recipe.readyInMinutes ?? null,
+      ingCount: (recipe.ingredients || []).length,
+    });
+    const s = isSaved(recipe.id);
+    saveBtn.classList.toggle("saved", s);
+    saveBtn.textContent = s ? "♥ Saved" : "♥ Save recipe";
   });
 }
 
@@ -369,3 +479,4 @@ datePicker.addEventListener("change", () => {
 
 datePicker.value = currentDate;
 renderShoppingList();
+updateSavedCount();
